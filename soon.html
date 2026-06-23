@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EXCLAMATE — Launching Soon</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #000;
+    font-family: 'Segoe UI', sans-serif;
+  }
+
+  canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+  }
+
+  .overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 1;
+  }
+
+  .content {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .brand {
+    font-size: clamp(3rem, 10vw, 7rem);
+    font-weight: 900;
+    color: #ffffff;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    line-height: 1;
+    text-shadow: 0 0 60px rgba(255,255,255,0.15);
+    margin-left:24px;
+  }
+  .slogan{
+    font-size:medium;
+    font-weight:900;
+    color: #ffffff;
+    margin-bottom:5px;
+    font-family:Avanlon;
+
+  }
+
+  .divider {
+    width: 60px;
+    height: 2px;
+    background: rgba(255,255,255,0.5);
+    border-radius: 2px;
+  }
+
+  .tagline {
+    font-size: clamp(1rem, 3vw, 1.6rem);
+    font-weight: 300;
+    color: rgba(255,255,255,0.9);
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="sky"></canvas>
+<div class="overlay"></div>
+
+<div class="content">
+  <div class="brand">EXCLAMATE</div>
+  <div class="slogan">Where Idea Speak Louder</div>
+  <div class="divider"></div>
+  <div class="tagline">Launching Soon</div>
+</div>
+
+<script>
+const canvas = document.getElementById('sky');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Time of day: 0 = midnight, 0.5 = noon, 1 = midnight
+let t = 0.18; // start just before sunrise
+const speed = 0.00012;
+
+// Stars
+const stars = Array.from({length: 220}, () => ({
+  x: Math.random(),
+  y: Math.random() * 0.65,
+  r: Math.random() * 1.5 + 0.3,
+  twinkle: Math.random() * Math.PI * 2
+}));
+
+// Clouds
+const clouds = Array.from({length: 6}, (_, i) => ({
+  x: Math.random(),
+  y: 0.15 + Math.random() * 0.35,
+  w: 0.12 + Math.random() * 0.18,
+  h: 0.04 + Math.random() * 0.04,
+  speed: (0.00003 + Math.random() * 0.00004) * (Math.random() < 0.5 ? 1 : -1),
+  opacity: 0.5 + Math.random() * 0.4
+}));
+
+// Birds (simple V shapes, appear midday)
+const birds = Array.from({length: 9}, () => ({
+  x: Math.random(),
+  y: 0.1 + Math.random() * 0.3,
+  speed: 0.00015 + Math.random() * 0.0002,
+  size: 4 + Math.random() * 5
+}));
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function getSkyColors(t) {
+  // Palette stops: [t, topColor, bottomColor]
+  const stops = [
+    [0.00, '#020310', '#03051a'],  // midnight
+    [0.15, '#0a0520', '#160830'],  // deep night
+    [0.20, '#1a0535', '#3d0b2f'],  // pre-dawn
+    [0.25, '#6b1a3a', '#e8601a'],  // sunrise glow
+    [0.30, '#1a3a6b', '#e87a1a'],  // early morning
+    [0.38, '#1a6baa', '#87ceeb'],  // morning blue
+    [0.50, '#1a7abf', '#aee3f7'],  // noon
+    [0.62, '#2080c0', '#f0b060'],  // afternoon
+    [0.70, '#1a4a7a', '#e86010'],  // golden hour
+    [0.75, '#6b1a1a', '#e84010'],  // sunset
+    [0.80, '#3d0820', '#8b1a3a'],  // dusk
+    [0.85, '#150330', '#0a0520'],  // twilight
+    [0.90, '#050215', '#03051a'],  // night
+    [1.00, '#020310', '#03051a'],  // midnight again
+  ];
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, top0, bot0] = stops[i];
+    const [t1, top1, bot1] = stops[i + 1];
+    if (t >= t0 && t <= t1) {
+      const f = (t - t0) / (t1 - t0);
+      return { top: lerpColor(top0, top1, f), bot: lerpColor(bot0, bot1, f) };
+    }
+  }
+  return { top: '#020310', bot: '#03051a' };
+}
+
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return [r,g,b];
+}
+function lerpColor(c1, c2, f) {
+  const [r1,g1,b1] = hexToRgb(c1);
+  const [r2,g2,b2] = hexToRgb(c2);
+  const r = Math.round(lerp(r1,r2,f));
+  const g = Math.round(lerp(g1,g2,f));
+  const b = Math.round(lerp(b1,b2,f));
+  return `rgb(${r},${g},${b})`;
+}
+
+function getSunMoon(t) {
+  // Sun rises at t=0.25, sets at t=0.75. Moon is opposite.
+  const sunAngle = (t - 0.25) * Math.PI / 0.5; // 0=rise, π=set
+  const sunVisible = t > 0.22 && t < 0.78;
+  const moonAngle = (t - 0.75) * Math.PI / 0.5;
+  const moonVisible = t < 0.22 || t > 0.78;
+  return { sunAngle, sunVisible, moonAngle, moonVisible };
+}
+
+function drawSky(t) {
+  const { top, bot } = getSkyColors(t);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, top);
+  grad.addColorStop(1, bot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawStars(t, frame) {
+  const night = t < 0.22 || t > 0.78;
+  const alpha = night ? 1 : clamp(1 - (t - 0.22) / 0.06, 0, 1) * (t < 0.5 ? 1 : clamp((t - 0.72) / 0.06, 0, 1));
+
+  if (alpha <= 0) return;
+  stars.forEach(s => {
+    s.twinkle += 0.03;
+    const brightness = 0.5 + 0.5 * Math.sin(s.twinkle);
+    ctx.beginPath();
+    ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${alpha * brightness * 0.9})`;
+    ctx.fill();
+  });
+}
+
+function drawSun(t) {
+  const { sunAngle, sunVisible } = getSunMoon(t);
+  if (!sunVisible) return;
+
+  // Arc across sky
+  const cx = W * 0.5 + Math.cos(sunAngle) * W * 0.38;
+  const cy = H * 0.5 - Math.abs(Math.sin(sunAngle)) * H * 0.65;
+
+  const horizonFade = clamp((t - 0.23) / 0.05, 0, 1) * clamp((0.77 - t) / 0.05, 0, 1);
+
+  // Glow
+  const gGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 110);
+  gGlow.addColorStop(0, `rgba(255,230,100,${0.35 * horizonFade})`);
+  gGlow.addColorStop(1, 'rgba(255,150,0,0)');
+  ctx.fillStyle = gGlow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 110, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sun disk
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  const sunColor = (t < 0.3 || t > 0.7) ? '#ff8c1a' : '#ffe040';
+  const gSun = ctx.createRadialGradient(cx, cy, 0, cx, cy, 28);
+  gSun.addColorStop(0, '#fff7c0');
+  gSun.addColorStop(0.5, sunColor);
+  gSun.addColorStop(1, `rgba(255,140,0,${horizonFade})`);
+  ctx.fillStyle = gSun;
+  ctx.fill();
+}
+
+function drawMoon(t) {
+  const night = t < 0.22 || t > 0.78;
+  if (!night) return;
+  const nt = t > 0.5 ? (t - 0.75) / 0.5 : (t + 0.25) / 0.5;
+  const angle = nt * Math.PI;
+  const cx = W * 0.5 + Math.cos(angle) * W * 0.35;
+  const cy = H * 0.42 - Math.abs(Math.sin(angle)) * H * 0.55;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fillStyle = '#fffde8';
+  ctx.fill();
+
+  // Crescent shadow
+  ctx.beginPath();
+  ctx.arc(cx + 8, cy - 3, 18, 0, Math.PI * 2);
+  ctx.fillStyle = getSkyColors(t).top;
+  ctx.fill();
+}
+
+function drawHorizonGlow(t) {
+  const isSunrise = t > 0.21 && t < 0.32;
+  const isSunset = t > 0.68 && t < 0.79;
+  if (!isSunrise && !isSunset) return;
+  const intensity = isSunrise
+    ? clamp((t - 0.21) / 0.05, 0, 1) * clamp((0.32 - t) / 0.05, 0, 1)
+    : clamp((t - 0.68) / 0.05, 0, 1) * clamp((0.79 - t) / 0.05, 0, 1);
+  const gHoriz = ctx.createLinearGradient(0, H * 0.55, 0, H);
+  gHoriz.addColorStop(0, `rgba(255,100,0,${0.5 * intensity})`);
+  gHoriz.addColorStop(0.5, `rgba(255,60,0,${0.3 * intensity})`);
+  gHoriz.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gHoriz;
+  ctx.fillRect(0, H * 0.45, W, H * 0.55);
+}
+
+function drawClouds(t) {
+  const daytime = t > 0.28 && t < 0.72;
+  const twilight = (t > 0.22 && t <= 0.28) || (t >= 0.72 && t < 0.78);
+  if (!daytime && !twilight) return;
+
+  const alpha = daytime ? 1 : (twilight
+    ? (t < 0.5 ? clamp((t - 0.22) / 0.06, 0, 1) : clamp((0.78 - t) / 0.06, 0, 1))
+    : 0);
+
+  const isSunrise = t > 0.22 && t < 0.34;
+  const isSunset = t > 0.66 && t < 0.78;
+
+  clouds.forEach(c => {
+    c.x += c.speed;
+    if (c.x > 1.2) c.x = -0.25;
+    if (c.x < -0.25) c.x = 1.2;
+
+    const cx = c.x * W;
+    const cy = c.y * H;
+    const cw = c.w * W;
+    const ch = c.h * H;
+
+    let cloudColor;
+    if (isSunrise || isSunset) {
+      cloudColor = `rgba(255,160,80,${c.opacity * alpha * 0.75})`;
+    } else {
+      cloudColor = `rgba(255,255,255,${c.opacity * alpha * 0.65})`;
+    }
+
+    ctx.save();
+    const gC = ctx.createRadialGradient(cx, cy, 0, cx, cy, cw * 0.55);
+    gC.addColorStop(0, cloudColor);
+    gC.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gC;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, cw * 0.55, ch * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bumps
+    for (let b = -1; b <= 1; b++) {
+      ctx.beginPath();
+      ctx.ellipse(cx + b * cw * 0.22, cy - ch * 0.3, cw * 0.22, ch * 0.7, 0, 0, Math.PI * 2);
+      ctx.fillStyle = cloudColor;
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
+function drawBirds(t) {
+  const daytime = t > 0.32 && t < 0.68;
+  if (!daytime) return;
+  const alpha = clamp((t - 0.32) / 0.05, 0, 1) * clamp((0.68 - t) / 0.05, 0, 1);
+  birds.forEach(b => {
+    b.x += b.speed;
+    if (b.x > 1.1) b.x = -0.05;
+    const bx = b.x * W;
+    const by = b.y * H;
+    ctx.save();
+    ctx.strokeStyle = `rgba(20,20,20,${alpha * 0.7})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bx - b.size, by);
+    ctx.quadraticCurveTo(bx - b.size / 2, by - b.size * 0.6, bx, by);
+    ctx.quadraticCurveTo(bx + b.size / 2, by - b.size * 0.6, bx + b.size, by);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function drawGround(t) {
+  const isDay = t > 0.28 && t < 0.72;
+  const isTwilight = (t >= 0.22 && t <= 0.28) || (t >= 0.72 && t <= 0.78);
+
+  let groundTop, groundBot;
+  if (t < 0.22 || t > 0.78) {
+    groundTop = '#0a0814'; groundBot = '#050510';
+  } else if (isTwilight) {
+    groundTop = '#1a1020'; groundBot = '#0a0815';
+  } else if (t < 0.36) {
+    groundTop = '#1c3a1a'; groundBot = '#0f1f0e';
+  } else if (t > 0.64) {
+    groundTop = '#2a1a0a'; groundBot = '#150d05';
+  } else {
+    groundTop = '#2a4a28'; groundBot = '#152414';
+  }
+
+  const gGround = ctx.createLinearGradient(0, H * 0.78, 0, H);
+  gGround.addColorStop(0, groundTop);
+  gGround.addColorStop(1, groundBot);
+  ctx.fillStyle = gGround;
+  ctx.fillRect(0, H * 0.78, W, H * 0.22);
+
+  // Horizon line blur
+  const gBlend = ctx.createLinearGradient(0, H * 0.74, 0, H * 0.82);
+  gBlend.addColorStop(0, 'rgba(0,0,0,0)');
+  gBlend.addColorStop(0.5, getSkyColors(t).bot);
+  gBlend.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gBlend;
+  ctx.fillRect(0, H * 0.74, W, H * 0.08);
+}
+
+function frame() {
+  t = (t + speed) % 1;
+  ctx.clearRect(0, 0, W, H);
+  drawSky(t);
+  drawStars(t);
+  drawMoon(t);
+  drawHorizonGlow(t);
+  drawSun(t);
+  drawClouds(t);
+  drawBirds(t);
+  drawGround(t);
+  requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>
